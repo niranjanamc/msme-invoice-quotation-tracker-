@@ -1,13 +1,14 @@
-name: Cross-Platform Build & Test
+name: Cross-Platform Build & Installers
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
-  test-and-build:
+  build-installers:
     strategy:
       matrix:
         os: [macos-latest, windows-latest]
@@ -29,12 +30,36 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: pytest -v
 
-      - name: Build macOS .app
+      - name: Build macOS .app & .dmg
         if: runner.os == 'macOS'
         run: |
-          pyinstaller --noconfirm --windowed --name "MSME Business Tracker" --hidden-import openpyxl --hidden-import fpdf --hidden-import platformdirs app/main.py
+          chmod +x packaging/build_macos.sh
+          pyinstaller --noconfirm --windowed --name "MSME Business Tracker" --osx-bundle-identifier "com.msme.businesstracker" --collect-all openpyxl --collect-all fpdf --collect-all platformdirs app/main.py
+          mkdir -p build/dmg_stage
+          cp -R "dist/MSME Business Tracker.app" build/dmg_stage/
+          ln -s /Applications build/dmg_stage/Applications
+          hdiutil create -volname "MSME Business Tracker" -srcfolder build/dmg_stage -ov -format UDZO dist/MSME_Business_Tracker_macOS.dmg
 
-      - name: Build Windows .exe
+      - name: Build Windows .exe & Setup Installer
         if: runner.os == 'Windows'
         shell: pwsh
-        run: .\packaging\build_windows.ps1
+        run: |
+          choco install innosetup -y --no-progress
+          $env:Path += ";C:\Program Files (x86)\Inno Setup 6"
+          .\packaging\build_windows.ps1
+
+      - name: Upload macOS DMG Artifact
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MSME-Business-Tracker-macOS-DMG
+          path: dist/MSME_Business_Tracker_macOS.dmg
+
+      - name: Upload Windows Installer Artifacts
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MSME-Business-Tracker-Windows-Installer
+          path: |
+            dist/MSMEBusinessTracker.exe
+            dist/MSME_Business_Tracker_Windows_Setup.exe

@@ -1,4 +1,4 @@
-"""Headless Qt smoke tests for MainWindow and all 6 tabs."""
+"""Headless Qt smoke tests for MainWindow, AboutDialog, SettingsDialog, and all 6 tabs."""
 
 from __future__ import annotations
 
@@ -8,11 +8,11 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from app.config import AppConfig, save_config
 from app.excel_store import ExcelStore
-from app.ui.main_window import MainWindow
+from app.ui.main_window import AboutDialog, MainWindow, SettingsDialog
 
 
 def test_mainwindow_and_all_tabs(tmp_path: Path, monkeypatch) -> None:
@@ -57,5 +57,15 @@ def test_mainwindow_and_all_tabs(tmp_path: Path, monkeypatch) -> None:
     win.reports_tab.generate_reports()
     assert "Invoiced Base Revenue" in win.reports_tab.ca_preview.toPlainText()
     assert "Total Quotations: 1" in win.reports_tab.q_preview.toPlainText()
+
+    about = AboutDialog(win.cfg, win)
+    assert "Niranjana Murthy C" in about.findChildren(QLabel)[0].text()
+    settings = SettingsDialog(win.cfg, win)
+    settings.biz_name_edit.setText("Customer Co Pvt Ltd")
+    settings.biz_addr_edit.setText("Indiranagar, Bengaluru 560038")
+    updated = settings.apply_to(win.cfg)
+    assert updated.business_name == "Customer Co Pvt Ltd"
+    assert updated.business_address == "Indiranagar, Bengaluru 560038"
+
     win.close()
     app.processEvents()

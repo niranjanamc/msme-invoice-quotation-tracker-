@@ -47,6 +47,9 @@ class CAFinancialReport:
     end_date: dt.date
     business_name: str
     business_gstin: str
+    business_address: str = ""
+    business_phone: str = ""
+    business_email: str = ""
     total_invoiced_base: float = 0.0
     output_gst: float = 0.0
     total_invoiced_value: float = 0.0
@@ -68,6 +71,7 @@ class QuotationPipelineReport:
     start_date: dt.date
     end_date: dt.date
     business_name: str
+    business_address: str = ""
     total_quotations: int = 0
     total_quoted_value: float = 0.0
     status_breakdown: Dict[str, Dict[str, Any]] = field(default_factory=dict)
@@ -84,6 +88,9 @@ def generate_ca_financial_report(
     end_date: dt.date,
     business_name: str = "My MSME Business",
     business_gstin: str = "",
+    business_address: str = "",
+    business_phone: str = "",
+    business_email: str = "",
 ) -> CAFinancialReport:
     """Build Report 1: CA / Income Tax & GST Financial Report (Invoices + Claimable Expenses)."""
     data = store.read_all()
@@ -96,6 +103,9 @@ def generate_ca_financial_report(
         end_date=end_date,
         business_name=business_name,
         business_gstin=business_gstin,
+        business_address=business_address,
+        business_phone=business_phone,
+        business_email=business_email,
     )
 
     for inv in data["invoices"]:
@@ -157,6 +167,7 @@ def generate_quotation_pipeline_report(
     end_date: dt.date,
     business_name: str = "My MSME Business",
     as_of: dt.date | None = None,
+    business_address: str = "",
 ) -> QuotationPipelineReport:
     """Build Report 2: Quotation Pipeline & Conversion Report."""
     today = as_of or dt.date.today()
@@ -165,6 +176,7 @@ def generate_quotation_pipeline_report(
         start_date=start_date,
         end_date=end_date,
         business_name=business_name,
+        business_address=business_address,
     )
 
     breakdown: Dict[str, Dict[str, Any]] = {

@@ -43,6 +43,9 @@ class AppConfig:
     last_check_timestamp: str = ""
     business_name: str = "My MSME Business"
     business_gstin: str = ""
+    business_address: str = ""
+    business_phone: str = ""
+    business_email: str = ""
 
     def __post_init__(self) -> None:
         if not self.excel_path:

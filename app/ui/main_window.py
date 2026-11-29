@@ -1,4 +1,4 @@
-"""Main window shell, Dashboard Action Queue, and Settings dialog."""
+"""Main window shell, Dashboard Action Queue, Business Profile Settings, and About/Credits."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app import __version__
 from app.config import AppConfig, format_inr, load_config, save_config
 from app.excel_store import ExcelStore, SchemaValidationError, WorkbookLockedError
 from app.notifier import format_notification_message, send_notification
@@ -39,15 +40,47 @@ from app.ui.quotations_tab import QuotationsTab
 from app.ui.reports_tab import ReportsTab
 
 
+class AboutDialog(QDialog):
+    def __init__(self, cfg: AppConfig, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("About — MSME Business & Tax Tracker")
+        self.setMinimumWidth(440)
+        layout = QVBoxLayout(self)
+        info = QLabel(
+            f"<h2>MSME Business &amp; Tax Tracker</h2>"
+            f"<p><b>Version:</b> {__version__}</p>"
+            f"<p><b>Developed by:</b> Niranjana Murthy C</p>"
+            f"<p>Local-first desktop application for Indian startups &amp; MSMEs to track "
+            f"Quotations, Invoices, Expenses, Customer Masters, and CA-ready Income Tax / GST Reports.</p>"
+            f"<hr>"
+            f"<p><b>Configured Business:</b> {cfg.business_name}<br>"
+            f"<b>Address:</b> {cfg.business_address or 'Not set (configure in Business &amp; Settings)'}<br>"
+            f"<b>Phone:</b> {cfg.business_phone or 'Not set'} | "
+            f"<b>Email:</b> {cfg.business_email or 'Not set'}<br>"
+            f"<b>GSTIN:</b> {cfg.business_gstin or 'Not set'}</p>"
+            f"<p style='color:#555;font-size:12px;'>All financial records stay 100% local in your master Excel workbook.</p>"
+        )
+        info.setWordWrap(True)
+        layout.addWidget(info)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok)
+        buttons.accepted.connect(self.accept)
+        layout.addWidget(buttons)
+
+
 class SettingsDialog(QDialog):
     def __init__(self, cfg: AppConfig, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Tracker Settings & Morning Schedule")
-        self.setMinimumWidth(500)
+        self.setWindowTitle("Business Profile & Tracker Settings")
+        self.setMinimumWidth(520)
         layout = QFormLayout(self)
 
         self.biz_name_edit = QLineEdit(cfg.business_name)
+        self.biz_addr_edit = QLineEdit(cfg.business_address)
+        self.biz_addr_edit.setPlaceholderText("Street, City, State, PIN")
+        self.biz_phone_edit = QLineEdit(cfg.business_phone)
+        self.biz_email_edit = QLineEdit(cfg.business_email)
         self.biz_gstin_edit = QLineEdit(cfg.business_gstin)
+        self.biz_gstin_edit.setPlaceholderText("15-char GSTIN (optional)")
         self.excel_edit = QLineEdit(cfg.excel_path)
         browse_btn = QPushButton("Browse...")
         browse_btn.clicked.connect(self._browse_excel)
@@ -73,7 +106,10 @@ class SettingsDialog(QDialog):
         sched_row.addWidget(inst_btn)
         sched_row.addWidget(uninst_btn)
 
-        layout.addRow("Business Name:", self.biz_name_edit)
+        layout.addRow("Company / Business Name *:", self.biz_name_edit)
+        layout.addRow("Business Address:", self.biz_addr_edit)
+        layout.addRow("Business Phone:", self.biz_phone_edit)
+        layout.addRow("Business Email:", self.biz_email_edit)
         layout.addRow("Business GSTIN:", self.biz_gstin_edit)
         layout.addRow("Master Excel Path:", excel_row)
         layout.addRow("Morning Check Time (HH:MM):", self.time_edit)
@@ -108,6 +144,9 @@ class SettingsDialog(QDialog):
 
     def apply_to(self, cfg: AppConfig) -> AppConfig:
         cfg.business_name = self.biz_name_edit.text().strip() or "My MSME Business"
+        cfg.business_address = self.biz_addr_edit.text().strip()
+        cfg.business_phone = self.biz_phone_edit.text().strip()
+        cfg.business_email = self.biz_email_edit.text().strip()
         cfg.business_gstin = self.biz_gstin_edit.text().strip().upper()
         cfg.excel_path = self.excel_edit.text().strip()
         cfg.morning_check_time = self.time_edit.text().strip() or "09:00"
@@ -123,8 +162,8 @@ class MainWindow(QMainWindow):
         self.store = ExcelStore(self.cfg.excel_file)
         self.store.ensure_workbook()
 
-        self.setWindowTitle("MSME Business & Tax Tracker")
-        self.resize(1120, 720)
+        self.setWindowTitle(f"{self.cfg.business_name} — MSME Business & Tax Tracker")
+        self.resize(1140, 740)
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -132,19 +171,22 @@ class MainWindow(QMainWindow):
 
         # Header bar
         header = QHBoxLayout()
-        self.title_label = QLabel(f"<b>{self.cfg.business_name}</b> — Master: {self.cfg.excel_file.name}")
+        self.title_label = QLabel(self._header_text())
         run_check_btn = QPushButton("Run Check Now")
         run_check_btn.clicked.connect(self._run_morning_check_now)
         open_xl_btn = QPushButton("Open Master Excel")
         open_xl_btn.clicked.connect(self._open_master_excel)
-        settings_btn = QPushButton("Settings")
+        settings_btn = QPushButton("Business & Settings")
         settings_btn.clicked.connect(self._open_settings)
+        about_btn = QPushButton("About / Credits")
+        about_btn.clicked.connect(self._open_about)
 
         header.addWidget(self.title_label)
         header.addStretch()
         header.addWidget(run_check_btn)
         header.addWidget(open_xl_btn)
         header.addWidget(settings_btn)
+        header.addWidget(about_btn)
         root_layout.addLayout(header)
 
         # Tabs
@@ -171,6 +213,10 @@ class MainWindow(QMainWindow):
 
     def _get_config(self) -> AppConfig:
         return self.cfg
+
+    def _header_text(self) -> str:
+        addr = f" | {self.cfg.business_address}" if self.cfg.business_address else ""
+        return f"<b>{self.cfg.business_name}</b>{addr} — Master: {self.cfg.excel_file.name}"
 
     def _build_dashboard_tab(self) -> QWidget:
         w = QWidget()
@@ -272,6 +318,9 @@ class MainWindow(QMainWindow):
     def _open_master_excel(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.cfg.excel_file)))
 
+    def _open_about(self) -> None:
+        AboutDialog(self.cfg, self).exec()
+
     def _open_settings(self) -> None:
         dlg = SettingsDialog(self.cfg, self)
         if dlg.exec() == QDialog.Accepted:
@@ -279,7 +328,6 @@ class MainWindow(QMainWindow):
             save_config(self.cfg)
             self.store = ExcelStore(self.cfg.excel_file)
             self.store.ensure_workbook()
-            self.title_label.setText(
-                f"<b>{self.cfg.business_name}</b> — Master: {self.cfg.excel_file.name}"
-            )
+            self.setWindowTitle(f"{self.cfg.business_name} — MSME Business & Tax Tracker")
+            self.title_label.setText(self._header_text())
             self.reload_all()

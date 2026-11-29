@@ -166,10 +166,21 @@ class ReportsTab(QWidget):
         cfg = self.get_config()
         store = self.get_store()
         self._ca_report = generate_ca_financial_report(
-            store, start, end, cfg.business_name, cfg.business_gstin
+            store,
+            start,
+            end,
+            cfg.business_name,
+            cfg.business_gstin,
+            cfg.business_address,
+            cfg.business_phone,
+            cfg.business_email,
         )
         self._qtn_report = generate_quotation_pipeline_report(
-            store, start, end, cfg.business_name
+            store,
+            start,
+            end,
+            cfg.business_name,
+            business_address=cfg.business_address,
         )
 
         ca = self._ca_report
