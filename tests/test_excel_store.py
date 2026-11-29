@@ -1,0 +1,133 @@
+"""Unit tests for ExcelStore: 6-sheet creation, formula preservation, sanitization, and lock handling."""
+
+from __future__ import annotations
+
+import datetime as dt
+from pathlib import Path
+from unittest.mock import patch
+
+import openpyxl
+import pytest
+
+from app.excel_store import (
+    CUSTOMER_HEADERS,
+    EXPENSE_HEADERS,
+    INVOICE_HEADERS,
+    QUOTATION_HEADERS,
+    SHEET_CUSTOMERS,
+    SHEET_EXPENSES,
+    SHEET_INVOICES,
+    SHEET_LOG,
+    SHEET_QUOTATIONS,
+    SHEET_SUMMARY,
+    ExcelStore,
+    SchemaValidationError,
+    WorkbookLockedError,
+    sanitize_text,
+    validate_gstin,
+)
+
+
+def test_workbook_creation_and_schema(tmp_path: Path) -> None:
+    wb_path = tmp_path / "test_master.xlsx"
+    store = ExcelStore(wb_path)
+    store.ensure_workbook()
+    assert wb_path.exists()
+
+    wb = openpyxl.load_workbook(wb_path)
+    assert wb.sheetnames == [
+        SHEET_INVOICES,
+        SHEET_QUOTATIONS,
+        SHEET_EXPENSES,
+        SHEET_CUSTOMERS,
+        SHEET_SUMMARY,
+        SHEET_LOG,
+    ]
+    store.validate_schema(wb)
+
+
+def test_formula_preservation_and_sanitization(tmp_path: Path) -> None:
+    wb_path = tmp_path / "test_master.xlsx"
+    store = ExcelStore(wb_path)
+
+    cust_id = store.add_customer(
+        {
+            "Customer Name": "Acme Tech Pvt Ltd",
+            "Contact Person": "=CMD|'/C calc'!A0",
+            "Phone / WhatsApp": "9876543210",
+            "Email": "billing@acmetech.in",
+            "GSTIN": "29ABCDE1234F1Z5",
+            "Default Invoice Reminder (Days)": 10,
+            "Default Quote Cadence (Days)": 3,
+        }
+    )
+    assert cust_id == "CUST-001"
+
+    inv_no = store.add_invoice(
+        {
+            "Invoice Generated Date": dt.date(2026, 11, 1),
+            "Customer Name": "Acme Tech Pvt Ltd",
+            "Base Amount (INR)": 100000.0,
+            "GST %": 0.18,
+            "Reminder Period (Days)": 10,
+            "Due Date": dt.date(2026, 12, 1),
+        }
+    )
+    assert inv_no == "INV-2026-001"
+
+    # Verify Excel formulas are intact in the saved .xlsx
+    wb = openpyxl.load_workbook(wb_path, data_only=False)
+    ws_inv = wb[SHEET_INVOICES]
+    assert ws_inv["F2"].value == "=D2*E2"
+    assert ws_inv["G2"].value == "=D2+F2"
+    assert ws_inv["J2"].value == "=G2-H2-I2"
+    assert ws_inv["N2"].value == "=M2+L2"
+    assert 'IF(AND(J2>0, TODAY()>=N2), "REMINDER DUE", "OK")' in str(ws_inv["P2"].value)
+
+    ws_cust = wb[SHEET_CUSTOMERS]
+    assert str(ws_cust["C2"].value).startswith("'=")
+    assert ws_cust["J2"].value == "=SUMIF(Invoices!$C:$C, B2, Invoices!$G:$G)"
+
+    # Verify read_all computes derived values properly
+    data = store.read_all()
+    assert len(data["invoices"]) == 1
+    inv = data["invoices"][0]
+    assert inv["GST Amount (INR)"] == 18000.0
+    assert inv["Invoice Total Value"] == 118000.0
+    assert inv["Payment Balance"] == 118000.0
+    assert inv["Next Reminder Date"] == dt.date(2026, 11, 11)
+    assert data["customers"][0]["Contact Person"] == "=CMD|'/C calc'!A0"
+
+
+def test_lock_retry_and_shadow_read(tmp_path: Path) -> None:
+    wb_path = tmp_path / "locked.xlsx"
+    store = ExcelStore(wb_path)
+    store.ensure_workbook()
+
+    # Shadow read works cleanly
+    data = store.read_all()
+    assert data["invoices"] == []
+
+    # Simulate persistent PermissionError during write
+    with patch.object(openpyxl.Workbook, "save", side_effect=PermissionError("locked")), patch(
+        "app.excel_store.time.sleep"
+    ):
+        with pytest.raises(WorkbookLockedError) as exc_info:
+            store.add_customer({"Customer Name": "Locked Corp"})
+        assert "Please close locked.xlsx in Excel" in str(exc_info.value)
+
+
+def test_gstin_and_schema_validation(tmp_path: Path) -> None:
+    assert validate_gstin("") is True
+    assert validate_gstin("29ABCDE1234F1Z5") is True
+    assert validate_gstin("INVALID") is False
+    assert sanitize_text("+SUM(1,2)") == "'+SUM(1,2)"
+
+    wb_path = tmp_path / "bad_schema.xlsx"
+    wb = openpyxl.Workbook()
+    wb.active.title = "WrongSheet"
+    wb.save(wb_path)
+
+    store = ExcelStore(wb_path)
+    with pytest.raises(SchemaValidationError):
+        store.read_all()
