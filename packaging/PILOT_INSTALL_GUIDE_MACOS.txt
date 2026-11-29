@@ -1,0 +1,16 @@
+MSME Business & Tax Tracker — macOS Pilot Installation Guide
+=============================================================
+
+1. Drag "MSME Business Tracker.app" into your "Applications" folder.
+2. Double-click "MSME Business Tracker.app" in Applications.
+3. Because this pilot build is not yet notarized with an Apple Developer ID,
+   macOS will show: "Apple could not verify MSME Business Tracker..."
+   Click "Done" (or "OK").
+4. Open "System Settings" -> "Privacy & Security".
+5. Scroll down to the Security section and click "Open Anyway" next to
+   "MSME Business Tracker was blocked to protect your Mac".
+6. Enter your Mac password / Touch ID and click "Open".
+   (You only need to do this once!)
+
+Optional Terminal shortcut (instead of steps 3-6):
+  xattr -cr "/Applications/MSME Business Tracker.app"

@@ -10,12 +10,15 @@ Compression=lzma2
 SolidCompression=yes
 PrivilegesRequired=lowest
 
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
 [Files]
 Source: "..\dist\MSMEBusinessTracker.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\MSME Business & Tax Tracker"; Filename: "{app}\MSMEBusinessTracker.exe"
-Name: "{commondesktop}\MSME Business & Tax Tracker"; Filename: "{app}\MSMEBusinessTracker.exe"
+Name: "{userdesktop}\MSME Business & Tax Tracker"; Filename: "{app}\MSMEBusinessTracker.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\MSMEBusinessTracker.exe"; Description: "Launch MSME Business & Tax Tracker"; Flags: nowait postinstall skipifsilent
