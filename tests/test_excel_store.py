@@ -131,3 +131,26 @@ def test_gstin_and_schema_validation(tmp_path: Path) -> None:
     store = ExcelStore(wb_path)
     with pytest.raises(SchemaValidationError):
         store.read_all()
+
+
+def test_manual_edit_integrity_checks(tmp_path: Path) -> None:
+    wb_path = tmp_path / "manual_edits.xlsx"
+    store = ExcelStore(wb_path)
+    store.add_invoice({
+        "Invoice Generated Date": dt.date(2026, 11, 1),
+        "Customer Name": "Manual Client",
+        "Base Amount (INR)": 10000.0,
+        "GST %": 0.18,
+    })
+    assert store.validate_workbook_integrity() == []
+
+    # Simulate user breaking a date and overwriting a formula in Excel
+    wb = openpyxl.load_workbook(wb_path)
+    ws = wb[SHEET_INVOICES]
+    ws["K2"].value = "31-02-2026"  # invalid Due Date
+    ws["J2"].value = 9999          # overwritten Payment Balance formula
+    wb.save(wb_path)
+
+    issues = store.validate_workbook_integrity()
+    assert any("Invalid date" in i for i in issues)
+    assert any("Formula overwritten" in i for i in issues)

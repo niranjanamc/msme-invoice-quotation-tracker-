@@ -403,6 +403,106 @@ class ExcelStore:
                         f"Sheet '{sheet_name}' column {idx + 1} expected '{col_name}', found '{actual[idx]}'"
                     )
 
+    def validate_workbook_integrity(self) -> List[str]:
+        """Inspect manual Excel edits for invalid dates, non-numeric amounts, duplicates, or broken formulas."""
+        wb = self._open_shadow_workbook()
+        self.validate_schema(wb)
+        issues: List[str] = []
+
+        def _is_num(val: Any) -> bool:
+            if val is None or val == "":
+                return True
+            if isinstance(val, (int, float)):
+                return True
+            cleaned = str(val).strip().replace(",", "").replace("₹", "").rstrip("%")
+            try:
+                float(cleaned)
+                return True
+            except ValueError:
+                return False
+
+        # 1. Invoices checks
+        seen_inv: set[str] = set()
+        for r, row in self._sheet_rows(wb[SHEET_INVOICES], INVOICE_HEADERS):
+            inv_no = str(row.get("Invoice No.") or "").strip()
+            if not inv_no:
+                issues.append(f"Invoices Row {r}: Missing 'Invoice No.'")
+            elif inv_no in seen_inv:
+                issues.append(f"Invoices Row {r}: Duplicate Invoice No. '{inv_no}'")
+            seen_inv.add(inv_no)
+
+            for dcol in ("Invoice Generated Date", "Due Date"):
+                if row.get(dcol) and parse_date(row.get(dcol)) is None:
+                    issues.append(f"Invoices Row {r} ({inv_no}): Invalid date '{row.get(dcol)}' in '{dcol}'")
+            for ncol in ("Base Amount (INR)", "Payment Received", "TDS Deducted (INR)", "Reminder Period (Days)"):
+                if not _is_num(row.get(ncol)):
+                    issues.append(f"Invoices Row {r} ({inv_no}): Non-numeric value '{row.get(ncol)}' in '{ncol}'")
+            st = str(row.get("Payment Status") or "").strip()
+            if st and st not in INVOICE_STATUSES:
+                issues.append(f"Invoices Row {r} ({inv_no}): Unexpected Payment Status '{st}'")
+            for fcol in ("GST Amount (INR)", "Invoice Total Value", "Payment Balance", "Next Reminder Date"):
+                fval = str(row.get(fcol) or "").strip()
+                if fval and not fval.startswith("="):
+                    issues.append(f"Invoices Row {r} ({inv_no}): Formula overwritten in '{fcol}' (found '{fval}')")
+
+        # 2. Quotations checks
+        seen_qtn: set[str] = set()
+        for r, row in self._sheet_rows(wb[SHEET_QUOTATIONS], QUOTATION_HEADERS):
+            qno = str(row.get("Quotation No.") or "").strip()
+            if not qno:
+                issues.append(f"Quotations Row {r}: Missing 'Quotation No.'")
+            elif qno in seen_qtn:
+                issues.append(f"Quotations Row {r}: Duplicate Quotation No. '{qno}'")
+            seen_qtn.add(qno)
+
+            for dcol in ("Quotation Date", "Valid Until Date"):
+                if row.get(dcol) and parse_date(row.get(dcol)) is None:
+                    issues.append(f"Quotations Row {r} ({qno}): Invalid date '{row.get(dcol)}' in '{dcol}'")
+            for ncol in ("Quotation Value (INR)", "Reminder Period (Days)"):
+                if not _is_num(row.get(ncol)):
+                    issues.append(f"Quotations Row {r} ({qno}): Non-numeric value '{row.get(ncol)}' in '{ncol}'")
+            st = str(row.get("Current Status") or "").strip()
+            if st and st not in QUOTATION_STATUSES:
+                issues.append(f"Quotations Row {r} ({qno}): Unexpected Status '{st}'")
+            nfu = str(row.get("Next Follow-up Date") or "").strip()
+            if nfu and not nfu.startswith("="):
+                issues.append(f"Quotations Row {r} ({qno}): Formula overwritten in 'Next Follow-up Date'")
+
+        # 3. Expenses checks
+        seen_exp: set[str] = set()
+        for r, row in self._sheet_rows(wb[SHEET_EXPENSES], EXPENSE_HEADERS):
+            eid = str(row.get("Expense ID") or "").strip()
+            if not eid:
+                issues.append(f"Expenses Row {r}: Missing 'Expense ID'")
+            elif eid in seen_exp:
+                issues.append(f"Expenses Row {r}: Duplicate Expense ID '{eid}'")
+            seen_exp.add(eid)
+
+            if row.get("Expense Date") and parse_date(row.get("Expense Date")) is None:
+                issues.append(f"Expenses Row {r} ({eid}): Invalid Expense Date '{row.get('Expense Date')}'")
+            for ncol in ("Base Amount (INR)", "Input GST (INR)"):
+                if not _is_num(row.get(ncol)):
+                    issues.append(f"Expenses Row {r} ({eid}): Non-numeric value '{row.get(ncol)}' in '{ncol}'")
+            vgstin = str(row.get("Vendor GSTIN") or "").strip()
+            if vgstin and not validate_gstin(vgstin):
+                issues.append(f"Expenses Row {r} ({eid}): Invalid Vendor GSTIN '{vgstin}'")
+
+        # 4. Customers checks
+        seen_cust: set[str] = set()
+        for r, row in self._sheet_rows(wb[SHEET_CUSTOMERS], CUSTOMER_HEADERS):
+            cname = str(row.get("Customer Name") or "").strip()
+            if not cname:
+                issues.append(f"Customers Row {r}: Missing 'Customer Name'")
+            elif cname.lower() in seen_cust:
+                issues.append(f"Customers Row {r}: Duplicate Customer Name '{cname}'")
+            seen_cust.add(cname.lower())
+
+            cgstin = str(row.get("GSTIN") or "").strip()
+            if cgstin and not validate_gstin(cgstin):
+                issues.append(f"Customers Row {r} ({cname}): Invalid GSTIN '{cgstin}'")
+
+        return issues
+
     @staticmethod
     def _sheet_rows(ws: openpyxl.worksheet.worksheet.Worksheet, headers: List[str]) -> List[Tuple[int, Dict[str, Any]]]:
         rows: List[Tuple[int, Dict[str, Any]]] = []

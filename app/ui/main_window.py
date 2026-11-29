@@ -174,6 +174,8 @@ class MainWindow(QMainWindow):
         self.title_label = QLabel(self._header_text())
         run_check_btn = QPushButton("Run Check Now")
         run_check_btn.clicked.connect(self._run_morning_check_now)
+        reload_xl_btn = QPushButton("Reload Excel")
+        reload_xl_btn.clicked.connect(self._reload_from_excel)
         open_xl_btn = QPushButton("Open Master Excel")
         open_xl_btn.clicked.connect(self._open_master_excel)
         settings_btn = QPushButton("Business & Settings")
@@ -184,6 +186,7 @@ class MainWindow(QMainWindow):
         header.addWidget(self.title_label)
         header.addStretch()
         header.addWidget(run_check_btn)
+        header.addWidget(reload_xl_btn)
         header.addWidget(open_xl_btn)
         header.addWidget(settings_btn)
         header.addWidget(about_btn)
@@ -314,6 +317,29 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Morning Check Complete", body)
         except WorkbookLockedError as exc:
             QMessageBox.warning(self, "Excel Locked", str(exc))
+
+    def _reload_from_excel(self) -> None:
+        self.reload_all()
+        try:
+            issues = self.store.validate_workbook_integrity()
+        except (SchemaValidationError, WorkbookLockedError) as exc:
+            QMessageBox.warning(self, "Excel Reload Error", str(exc))
+            return
+        if issues:
+            preview = "\n".join(f"• {i}" for i in issues[:12])
+            if len(issues) > 12:
+                preview += f"\n... and {len(issues) - 12} more."
+            QMessageBox.warning(
+                self,
+                "Manual Excel Edit Issues Detected",
+                f"Reloaded {self.cfg.excel_file.name}, but found {len(issues)} issue(s) to fix in Excel:\n\n{preview}",
+            )
+        else:
+            QMessageBox.information(
+                self,
+                "Excel Reloaded",
+                f"Successfully reloaded {self.cfg.excel_file.name}. All sheets and formulas look good.",
+            )
 
     def _open_master_excel(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.cfg.excel_file)))
