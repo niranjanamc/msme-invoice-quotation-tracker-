@@ -154,3 +154,36 @@ def test_manual_edit_integrity_checks(tmp_path: Path) -> None:
     issues = store.validate_workbook_integrity()
     assert any("Invalid date" in i for i in issues)
     assert any("Formula overwritten" in i for i in issues)
+
+
+def test_one_year_fixture_workbook_integrity_and_links() -> None:
+    from collections import Counter
+
+    fixture = Path(__file__).resolve().parent / "fixtures" / "MSME_Test_Master_1Year.xlsx"
+    assert fixture.exists()
+    store = ExcelStore(fixture)
+    assert store.validate_workbook_integrity() == []
+
+    data = store.read_all()
+    assert len(data["customers"]) == 8
+
+    inv_months = Counter(i["Invoice Generated Date"].strftime("%Y-%m") for i in data["invoices"])
+    qtn_months = Counter(q["Quotation Date"].strftime("%Y-%m") for q in data["quotations"])
+    exp_months = Counter(e["Expense Date"].strftime("%Y-%m") for e in data["expenses"])
+
+    expected_months = [
+        "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05",
+        "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11",
+    ]
+    for ym in expected_months:
+        assert 4 <= inv_months[ym] <= 10, f"Invoices in {ym}: {inv_months[ym]}"
+        assert 4 <= qtn_months[ym] <= 10, f"Quotations in {ym}: {qtn_months[ym]}"
+        assert 4 <= exp_months[ym] <= 10, f"Expenses in {ym}: {exp_months[ym]}"
+
+    inv_by_no = {i["Invoice No."]: i for i in data["invoices"]}
+    for q in data["quotations"]:
+        if q["Converted Invoice No."]:
+            linked = inv_by_no[q["Converted Invoice No."]]
+            assert linked["Linked Quotation No."] == q["Quotation No."]
+            assert linked["Customer Name"] == q["Customer Name"]
+            assert linked["Invoice Generated Date"] >= q["Quotation Date"]
